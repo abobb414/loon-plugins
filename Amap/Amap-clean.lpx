@@ -1,0 +1,32 @@
+#!name = 高德地图净化（HAR 实测版）
+#!desc = 按 2026-12-26 高德 iOS 17.06.1.2019 实抓 HAR 生成：① 拦截 AI 首页信息流里的推广容器 PmtContainer；② 把 updatable 配置里开屏/活动/推广开关置空；③ 拦截 HAR 里实测的上报追踪接口。需 MitM。
+#!author = WorkBuddy
+#!date = 2026-12-25
+#!tag = 去广告
+#!loon_version = 3.5.1(983)
+
+[Argument]
+clean_ai_feed = switch,true,tag=过滤AI首页推广卡片,desc=关闭后不再改写 ai.amap.com 的 AI 推荐流（仅保留配置清理与上报拦截）
+
+[Rewrite]
+# 追踪 / 上报（HAR 实测命中，非业务数据）
+request if ${url} ~= /^http:\/\/amdc\.m\.taobao\.com\/amdc\/mobileDispatch/ then reject(404)
+request if ${url} ~= /^https:\/\/m5-x\.amap\.com\/+ws\/shield\/alc\/collect/ then reject_dict(200)
+request if ${url} ~= /^https:\/\/m5-x\.amap\.com\/+ws\/shield\/amapstream\/upload/ then reject_dict(200)
+request if ${url} ~= /^https:\/\/fp\.amap\.com\/ws\/shield\/location\/fp\/reports/ then reject_dict(200)
+request if ${url} ~= /^https:\/\/awaken\.amap\.com\/ws\/h5_log/ then reject_dict(200)
+request if ${url} ~= /^https:\/\/m5\.amap\.com\/ws\/feature\/preheat\/bootevent/ then reject_dict(200)
+request if ${url} ~= /^https:\/\/mdap\.alipay\.com\/loggw\/logUpload\.do/ then reject_dict(200)
+request if ${url} ~= /^https:\/\/kcart\.alipay\.com\/web\/bi\.do/ then reject_dict(200)
+
+# 开屏位兜底（本次抓包未触发，按通用路径拦掉；命中则空 JSON 返回）
+request if ${url} ~= /^https:\/\/m5\.amap\.com\/ws\/valueadded\/alimama\/splash_screen/ then reject_dict(200)
+
+# 配置总闸：把开屏 / 活动 / 推广类开关值置空（保留 status=1 让客户端覆盖本地缓存）
+response if ${url} ~= /^https:\/\/m5\.amap\.com\/ws\/shield\/frogserver\/aocs\/updatable\// then response.json.jq(".data |= with_entries(if (.key | test(\"^(?:SplashScreenControl|splashscreen|splashview_config|EndNaviC3AdCard|Naviendpage_Searchwords|TipsTaxiButton|taxi_activity|nearby_business_popup|feedback_banner|hotel_activity|hotel_tipsicon|hotsaleConfig|landing_page_info|small_biz_case|small_biz_news|small_biz_b2b_kb|small_biz_fun|small_biz_index|sur_bar|amapCoin|navi_end|operation_layer|routeresult_banner|route_banner|home_business_position_config|adStatementConfig|adImEntryConfig|adVenueConfig|marketing_resource_config|intelligent_recommend|recommend_api)$\")) then .value = {\"status\":1,\"version\":\"\",\"value\":\"\"} else . end)")
+
+[Script]
+response if ${url} ~= /^https:\/\/ai\.amap\.com\/v1\/ai_rec\// then script("https://raw.githubusercontent.com/abobb414/loon-plugins/main/Amap/amap-ai-filter.js") with enable=${clean_ai_feed}, tag="高德AI流去推广卡片", timeout=20, requires_body=true
+
+[Mitm]
+hostname = m5.amap.com, m5-x.amap.com, fp.amap.com, awaken.amap.com, ai.amap.com, mdap.alipay.com, kcart.alipay.com, amdc.m.taobao.com
