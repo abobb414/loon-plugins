@@ -25,3 +25,13 @@ Loon：插件 → + → URL 粘贴上面的订阅地址；或主配置 `[Plugin]
 - 开屏广告、首页与同城信息流广告、搜索结果广告、详情页推荐广告、首页悬浮广告
 - `[Argument]` 1 个开关：`tidy` 精简推荐内容（默认关）
 - 基于闲鱼 iOS 7.29.70 抓包；启用后需卸载重装闲鱼；需开启 MitM 并信任 Loon 证书
+
+## 京东去广告
+
+- 订阅：`https://raw.githubusercontent.com/abobb414/loon-plugins/main/JD/JD-remove-ads.lpx`
+
+插件内容（文件原样发布，见 `#!desc`）：
+
+- 开屏广告、首页弹窗与悬浮广告、我的/订单/物流页推广横幅
+- `[Argument]` 1 个开关：`tidy` 精简推荐内容（默认关）
+- 整理自公开规则（zbsdsb / Hey-sayiwanna / y0unge / RuCu6 等），无京东抓包、未实测；建议启用后重装京东；需开启 MitM 并信任 Loon 证书

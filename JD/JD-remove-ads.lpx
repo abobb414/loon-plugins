@@ -1,0 +1,50 @@
+#!name=京东去广告
+#!desc=移除开屏广告、首页弹窗与悬浮广告、我的和订单及物流页推广横幅。整理自公开规则，没有京东抓包，未实测。需开启 MitM 并信任 Loon 证书。建议启用后重装京东。
+#!author=整理自 zbsdsb、Hey-sayiwanna、y0unge、RuCu6 等人的公开规则
+#!homepage=https://github.com/zbsdsb/loon-adblock-plugins
+#!tag=去广告
+#!system=iOS,iPadOS
+#!loon_version=3.5.1(978)
+#!openUrl=https://apps.apple.com/app/id414245413
+#!date=2026-12-26
+
+# 参考来源
+# 楼层名单、开屏字段：https://github.com/zbsdsb/loon-adblock-plugins （基于 RuCu6 / Maasea / 可莉）
+# 去除响应加密协商头、弹窗接口：https://github.com/Hey-sayiwanna/Surge-Modules
+# 开屏素材图、QUIC 专用网关：https://github.com/y0unge/ad-block-collection
+
+[Argument]
+tidy = switch,false,type=boolean,tag=精简推荐内容,desc=去掉为你推荐商品流、常买清单和搜索框推荐词。这些多数不是广告。默认保留
+
+[Rule]
+# 京东 HTTPDNS
+DOMAIN, dns.jd.com, REJECT
+# 京东原生网络的 QUIC 专用网关，退回 TCP 以便 MitM
+# 不要扩大到整个 jd.com：公开项目实测会导致领券页列表为空
+AND, ((PROTOCOL, QUIC), (DOMAIN, quic-api.m.jd.com)), REJECT
+# 广告投放与监测域名
+DOMAIN-SUFFIX, jzt.jd.com, REJECT
+DOMAIN, bdsp-x.jd.com, REJECT
+DOMAIN, dsp-x.jd.com, REJECT
+DOMAIN, im-x.jd.com, REJECT
+
+[Rewrite]
+# 去掉响应加密协商头，让服务器返回明文 JSON，后面的规则才能处理
+request if ${url} ~= /^https:\/\/api\.m\.jd\.com\/client\.action(?:\?(?![^#]*functionId=(?:basicConfig|[^&#]*(?:pay|coupon|submitOrder|currentOrder)))|$)/i then request.header.del("j-e-c") | request.header.del("j-e-h")
+
+# 开屏广告素材：全屏竖图与开屏视频
+request if ${url} ~= /^https?:\/\/[a-z0-9]+\.360buyimg\.com\/(?:mobilecms\/s1\d{3}x2\d{3}_jfs|material-video)\//i then reject(404)
+
+# 首页弹窗、引导气泡、悬浮挂件
+request if ${url} ~= /^https:\/\/api\.m\.jd\.com\/client\.action\?(?:[^#]*&)?functionId=(?:queryPagePopWindow|babelGetGuideTips|pendant|queryMaterialAdverts|stationPullService)(?:&|$)/i then reject_dict(200)
+
+# 开屏配置、首页悬浮广告、我的/订单/物流页推广楼层
+# 按响应内容识别，不依赖接口名；网址里能看出是支付、领券、下单的接口不处理
+response if ${url} ~= /^https:\/\/api\.m\.jd\.com\/client\.action(?:\?(?![^#]*functionId=(?:basicConfig|[^&#]*(?:pay|coupon|submitOrder|currentOrder)))|$)/i then response.json.jq("def splash: if (.images | type) == \"array\" and has(\"showTimesDaily\") then .images = [] | .showTimesDaily = 0 | del(.startADImage) else . end; def home: if (.floorList | type) == \"array\" then .floorList |= map(select((if type == \"object\" then .type else null end) | IN(\"bottomXview\", \"float\", \"photoCeiling\", \"topRotate\", \"tabBarAtmosphere\") | not)) else . end | if (.webViewFloorList | type) == \"array\" then .webViewFloorList = [] else . end; def mine: if (.floors | type) == \"array\" then .floors |= map(select((if type == \"object\" then .mId else null end) | IN(\"banner\", \"jdDeliveryBanner\", \"bannerFloor\", \"bpDynamicFloor\", \"bigSaleFloor\", \"newBigSaleFloor\", \"newAttentionCard\", \"newStyleAttentionCard\", \"newsFloor\", \"plusFloor\") | not) | if type == \"object\" and .mId == \"basefloorinfo\" and (.data | type) == \"object\" then .data |= del(.commonPopup, .commonPopup_dynamic, .commonWindows, .floatLayer) else . end) else . end; def fix: if type == \"object\" then splash | home | mine else . end; if type == \"object\" then fix | if (.data | type) == \"object\" then .data |= fix else . end else . end")
+
+# ========== 精简推荐内容（默认关闭） ==========
+request if ${tidy} == true && ${url} ~= /^https:\/\/api\.m\.jd\.com\/client\.action\?(?:[^#]*&)?functionId=(?:uniformRecommend\d*|searchBoxWord)(?:&|$)/i then reject_dict(200)
+response if ${tidy} == true && ${url} ~= /^https:\/\/api\.m\.jd\.com\/client\.action\?(?:[^#]*&)?functionId=personinfoBusiness(?:&|$)/i then response.json.jq("def r: if type == \"object\" and (.floors | type) == \"array\" then .floors |= map(select((if type == \"object\" then .mId else null end) | IN(\"recommendfloor\", \"buyOften\") | not)) else . end; if type == \"object\" then r | if (.data | type) == \"object\" then .data |= r else . end else . end")
+
+[MitM]
+hostname = api.m.jd.com, *.360buyimg.com
