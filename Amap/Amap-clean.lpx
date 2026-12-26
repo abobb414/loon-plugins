@@ -1,32 +1,54 @@
-#!name = 高德地图净化（HAR 实测版）
-#!desc = 按 2026-12-26 高德 iOS 17.06.1.2019 实抓 HAR 生成：① 拦截 AI 首页信息流里的推广容器 PmtContainer；② 把 updatable 配置里开屏/活动/推广开关置空；③ 拦截 HAR 里实测的上报追踪接口。需 MitM。
-#!author = WorkBuddy
-#!date = 2026-12-25
-#!tag = 去广告
+#!name = 高德地图净化（HAR 实测 · 合并版）
+#!desc = 按 2026-12-26 高德 iOS 17.06.1.2019 实抓 HAR 合并：① AI 首页流只删 Pmt* 推广容器、保留正常内容；② updatable/1 中把开屏/活动/推广的次数与开关归零（保留其余配置）；③ 实测上报接口返回与真实服务端一致的成功体；④ 旧版开屏/热词/搜索推广与开屏素材兜底。需 MitM。
+#!author = abobb414
+#!date = 2026-12-26
 #!loon_version = 3.5.1(983)
+#!tag = 去广告
 
 [Argument]
-clean_ai_feed = switch,true,tag=过滤AI首页推广卡片,desc=关闭后不再改写 ai.amap.com 的 AI 推荐流（仅保留配置清理与上报拦截）
+clean_ai_feed = switch,true,tag=过滤AI首页推广卡片,desc=关闭后不再过滤 ai_rec 流里的 Pmt* 推广容器（内容仍原样返回）
+configclean = switch,true,tag=开屏与活动配置,desc=把 updatable/1 里开屏次数、活动提示等数值字段归零，其余键原样保留
+logclean = switch,true,tag=上报与日志拦截,desc=ALC/H5 日志、埋点上传、AB 打点等返回成功体，客户端不重试
+startup = switch,true,tag=开屏与搜索广告接口,desc=拦截旧版开屏/热词/搜索推广接口及开屏素材接口（本次 HAR 未命中，兜底）
+toolclean = switch,true,tag=首页工具与推荐卡片（试验）,desc=按简繁体标题匹配，当前 17.06 抓包未见 main-page/homepage/recommend 端点
+mineclean = switch,true,tag=我的页面推广（试验）,desc=按简繁体标题匹配，当前 17.06 抓包未见 profile/nodefaas 端点
+
+[Rule]
+# 社区旧规则里的高德广告素材域名（本次 HAR 未出现，兜底）
+DOMAIN,optimus-ads.amap.com,REJECT
 
 [Rewrite]
-# 追踪 / 上报（HAR 实测命中，非业务数据）
-request if ${url} ~= /^http:\/\/amdc\.m\.taobao\.com\/amdc\/mobileDispatch/ then reject(404)
-request if ${url} ~= /^https:\/\/m5-x\.amap\.com\/+ws\/shield\/alc\/collect/ then reject_dict(200)
-request if ${url} ~= /^https:\/\/m5-x\.amap\.com\/+ws\/shield\/amapstream\/upload/ then reject_dict(200)
-request if ${url} ~= /^https:\/\/fp\.amap\.com\/ws\/shield\/location\/fp\/reports/ then reject_dict(200)
-request if ${url} ~= /^https:\/\/awaken\.amap\.com\/ws\/h5_log/ then reject_dict(200)
-request if ${url} ~= /^https:\/\/m5\.amap\.com\/ws\/feature\/preheat\/bootevent/ then reject_dict(200)
-request if ${url} ~= /^https:\/\/mdap\.alipay\.com\/loggw\/logUpload\.do/ then reject_dict(200)
-request if ${url} ~= /^https:\/\/kcart\.alipay\.com\/web\/bi\.do/ then reject_dict(200)
+# ===== 上报 / 埋点：返回与真实服务端一致的成功体，客户端不重试（HAR 实测 102 条） =====
+# 淘宝统一调度（实测真实返回就是 404）
+request if ${logclean} == true && ${url} ~= /^https?:\/\/amdc\.m\.taobao\.com\/amdc\/mobileDispatch\/?(?:\?|$)/ then reject(404)
+# ALC 采集（62 条）
+response if ${logclean} == true && ${request.method} == "POST" && ${url} ~= /^https?:\/\/m5-x\.amap\.com(?::443)?\/ws\/shield\/alc\/collect\/?(?:\?|$)/ then response.body.mock("json", `{"code":1,"message":"success","data":true}`, 200)
+# 埋点流上传（12 条，注意真实路径是域名后的双斜杠 //ws）
+response if ${logclean} == true && ${request.method} == "POST" && ${url} ~= /^https?:\/\/m5-x\.amap\.com(?::443)?\/+ws\/shield\/amapstream\/upload\/?(?:\?|$)/ then response.body.mock("json", `{"code":"1","message":"Successful.","timestamp":1798243546,"version":"3.0-2000.01.01.release","gsId":"","data":true,"result":true}`, 200)
+# 定位指纹上报（2 条）
+response if ${logclean} == true && ${request.method} == "POST" && ${url} ~= /^https?:\/\/fp\.amap\.com(?::443)?\/ws\/shield\/location\/fp\/reports\/?(?:\?|$)/ then response.body.mock("json", `{"message":"OK","status":200}`, 200)
+# H5 日志（14 条）
+response if ${logclean} == true && ${request.method} == "POST" && ${url} ~= /^https?:\/\/awaken\.amap\.com(?::443)?\/ws\/h5_log\/?(?:\?|$)/ then response.body.mock("json", `{"result":"true","code":"1","message":"Successful.","version":"1.0"}`, 200)
+# 预热点事件（1 条）
+response if ${logclean} == true && ${request.method} == "POST" && ${url} ~= /^https?:\/\/m5\.amap\.com(?::443)?\/ws\/feature\/preheat\/bootevent\/?(?:\?|$)/ then response.body.mock("text", `success by no tasks`, 200)
+# 支付宝埋点上报（2 条）
+response if ${logclean} == true && ${request.method} == "POST" && ${url} ~= /^https?:\/\/mdap\.alipay\.com(?::443)?\/loggw\/logUpload\.do\/?(?:\?|$)/ then response.body.mock("text", `{"code":200}`, 200)
+# 卡顿/性能打点（1 条，真实返回 43 字节透明 GIF）
+response if ${logclean} == true && ${url} ~= /^https?:\/\/kcart\.alipay\.com(?::443)?\/web\/bi\.do\/?(?:\?|$)/ then response.body.mock("gif", "R0lGODlhAQABAIABAAAAAP///yH5BAEAAAEALAAAAAABAAEAAAICTAEAOw==", 200, true)
 
-# 开屏位兜底（本次抓包未触发，按通用路径拦掉；命中则空 JSON 返回）
-request if ${url} ~= /^https:\/\/m5\.amap\.com\/ws\/valueadded\/alimama\/splash_screen/ then reject_dict(200)
+# ===== 开屏与旧版广告接口（本次 HAR 未命中，按已知路径兜底） =====
+request if ${startup} == true && ${url} ~= /^https?:\/\/m5\.amap\.com(?::443)?\/(?:ws\/shield\/(?:dsp\/app\/startup\/init|search\/new_hotword|search_poi\/tips_adv)|ws\/valueadded\/alimama\/splash_screen)\/?(?:\?|$)/ then reject_dict(200)
 
-# 配置总闸：把开屏 / 活动 / 推广类开关值置空（保留 status=1 让客户端覆盖本地缓存）
-response if ${url} ~= /^https:\/\/m5\.amap\.com\/ws\/shield\/frogserver\/aocs\/updatable\// then response.json.jq(".data |= with_entries(if (.key | test(\"^(?:SplashScreenControl|splashscreen|splashview_config|EndNaviC3AdCard|Naviendpage_Searchwords|TipsTaxiButton|taxi_activity|nearby_business_popup|feedback_banner|hotel_activity|hotel_tipsicon|hotsaleConfig|landing_page_info|small_biz_case|small_biz_news|small_biz_b2b_kb|small_biz_fun|small_biz_index|sur_bar|amapCoin|navi_end|operation_layer|routeresult_banner|route_banner|home_business_position_config|adStatementConfig|adImEntryConfig|adVenueConfig|marketing_resource_config|intelligent_recommend|recommend_api)$\")) then .value = {\"status\":1,\"version\":\"\",\"value\":\"\"} else . end)")
+# ===== 配置总闸：只把开屏/活动/推广的次数与开关从 1/2/3/5 改成 0，其余键逐字节保留 =====
+response if ${configclean} == true && ${request.method} == "POST" && ${url} ~= /^https?:\/\/m5\.amap\.com(?::443)?\/ws\/shield\/frogserver\/aocs\/updatable\/1\/?(?:\?|$)/ then response.json.jq("def mute($paths): reduce $paths[] as $p (. ; ($p | split(\".\")) as $a | if (getpath($a)|type)==\"number\" then setpath($a;0) else . end); def tune($keys): if type==\"string\" then . as $orig | try (fromjson | . as $old | mute($keys) | if .==$old then $orig else tojson end) catch $orig else . end; if (.data? | type)==\"object\" then .data |= ({\"SplashScreenControl\":[\"MaxTimesPerDay\"],\"splashview_config\":[\"enable\"],\"splashscreen\":[\"times_and_interval_control.max_times_foreground\",\"times_and_interval_control.max_times_schema\",\"picbar_show_times\"],\"nearby_map_entry_guide\":[\"map_entry_guide_switch\",\"map_entry_guide_times\"],\"nearby_map_pull_down_guide\":[\"nearby_map_pull_down_guide_switch\",\"nearby_map_pull_down_guide_times\"],\"nearby_business_popup\":[\"nearby_business_popup_switch\",\"nearby_business_popup_times\"],\"taxi_activity\":[\"private_taxi_activity_tips\",\"private_taxi_activity_popup\"],\"his_input_tip\":[\"his_recommend_bangdan\",\"new_hotword_flag\",\"pretext_roll_swich\",\"nearby_hotword.search_detail\"],\"hotel_tipsicon\":[\"icon_tips_show\",\"bar_tips_show\",\"red_tips_show\",\"bar_tips_oper\"],\"EndNaviC3AdCard\":[\"isOpened\"]} as $spec | with_entries(.key as $k | if ($spec|has($k)) and .value.status==1 and (.value.value|type)==\"string\" then .value.value |= tune($spec[$k]) else . end)) else . end")
+
+# ===== 首页工具与推荐卡片（试验）：按简繁体标题匹配，当前版本端点未出现 =====
+response if ${toolclean} == true && ${url} ~= /^https?:\/\/m5\.amap\.com(?::443)?\/(?:ws\/faas\/amap-navigation\/main-page(?:[-\/][\w\/-]+)?|ws\/shield\/search_poi\/homepage|ws\/shield\/scene\/recommend)\/?(?:\?|$)/ then response.json.jq("def promo: if type==\"object\" then any((.,.data?,.content?,.header?,.data?.header?) | objects | (.title,.text,.name,.label,.subTitle,.subtitle,.desc,.mainTitle,.displayName,.cardTitle,.buttonText) | strings; gsub(\"[[:space:]]\";\"\") | test(\"探索本地|探索當地|探索当地|猜你喜欢|猜你喜歡|高[徳德]掃街榜|高德扫街榜|^([訂订]酒店|美食|景[点點]|休[閒闲][玩娱娛][樂乐]|酒店|超市|加油站)$|舌尖美食推|品质酒店指南|品質酒店指南|必玩景[点點]清|便捷加油指引|趣玩[娱娛][乐樂]攻略|[优優][选選][购購]物\")) or (.isAd==true) else false end; walk(if type==\"array\" then map(select(promo|not)) else . end)")
+# ===== 我的页面推广（试验）：按简繁体标题匹配，当前版本端点未出现 =====
+response if ${mineclean} == true && ${url} ~= /^https?:\/\/m5\.amap\.com(?::443)?\/ws\/shield\/dsp\/profile\/index\/nodefaas\/?(?:\?|$)/ then response.json.jq("def promo: if type==\"object\" then any((.,.data?,.content?,.header?,.data?.header?) | objects | (.title,.text,.name,.label,.subTitle,.subtitle,.desc,.mainTitle,.displayName,.cardTitle,.buttonText) | strings; gsub(\"[[:space:]]\";\"\") | test(\"年度出行[报報]告|年度[总總]里程|最[远遠]的那一程|水豚|全景地[图圖]首[发發]|[达達]人(任[务務]|[权權]益)|加入[达達]人|成[为為].*高德[达達]人|[领領]城市卡片|猜你喜欢|猜你喜歡|^([语語]音包|[车車][标標]|借[钱錢]|我要借[钱錢]|3D跑[车車])$\")) or (.isAd==true) else false end; walk(if type==\"array\" then map(select(promo|not)) else . end)")
 
 [Script]
 response if ${url} ~= /^https:\/\/ai\.amap\.com\/v1\/ai_rec\// then script("https://raw.githubusercontent.com/abobb414/loon-plugins/main/Amap/amap-ai-filter.js") with enable=${clean_ai_feed}, tag="高德AI流去推广卡片", timeout=20, requires_body=true
 
 [Mitm]
-hostname = m5.amap.com, m5-x.amap.com, fp.amap.com, awaken.amap.com, ai.amap.com, mdap.alipay.com, kcart.alipay.com, amdc.m.taobao.com
+hostname = ai.amap.com, m5.amap.com, m5-x.amap.com, fp.amap.com, awaken.amap.com, mdap.alipay.com, kcart.alipay.com, amdc.m.taobao.com
