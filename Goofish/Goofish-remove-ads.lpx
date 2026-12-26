@@ -1,0 +1,55 @@
+#!name=闲鱼去广告
+#!desc=移除开屏广告、首页与同城信息流广告、搜索结果广告、详情页推荐广告和首页悬浮广告。基于闲鱼 iOS 7.29.70 抓包制作。启用后必须卸载重装闲鱼。需开启 MitM 并信任 Loon 证书。
+#!author=自用
+#!tag=去广告
+#!system=iOS,iPadOS
+#!loon_version=3.5.1(978)
+#!openUrl=https://apps.apple.com/app/id510909506
+#!date=2026-12-26
+
+[Argument]
+tidy = switch,false,type=boolean,tag=精简推荐内容,desc=去掉搜索框填充词、搜索热点、详情页为你推荐、我的页面猜你喜欢。这些不是广告。默认保留
+
+[Rule]
+# 禁止闲鱼走 QUIC，退回 TCP 以便 MitM
+AND, ((PROTOCOL, QUIC), (DOMAIN-SUFFIX, goofish.com)), REJECT
+# 阿里妈妈广告监测
+DOMAIN-SUFFIX, tanx.com, REJECT
+
+[Rewrite]
+# ========== 以下已用抓包数据回放验证 ==========
+# 阿里 HTTPDNS 调度：闲鱼直接请求 IP（部分带 :80 端口），按域名拦截会漏掉
+# 只匹配闲鱼的 appkey，不影响淘宝等其他 App
+request if ${url} ~= /^http:\/\/[^\/]+\/amdc\/mobileDispatch\?(?:[^#]*&)?appkey=12431167(?:&|$)/i then reject(404)
+
+# 开屏广告素材图：抓包中启动时下载的全屏广告（按投放账号匹配，不影响商品图）
+request if ${url} ~= /^https?:\/\/img\.alicdn\.com\/imgextra\/i\d\/[^\/]*!!2212935862056-\d+-fleamarket\./i then reject(404)
+
+# ========== 以下参考公开规则，抓包中没有出现这些接口 ==========
+# 开屏广告：清空实时广告、缓存广告和预下载素材
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlecommerce\.splash\.(?:ads|async\.ads)\//i then response.json.jq("if (.data | type) == \"object\" then .data |= (del(.realTimeAd, .cacheAdInfo) | if has(\"cacheAd\") then .cacheAd = \"\" else . end | if has(\"adMap\") then .adMap = {} else . end) else . end")
+
+# 首页 - 签到入口、悬浮广告
+request if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.user\.strategy\.list\//i then reject_dict(200)
+
+# 首页、新发、同城 - 信息流广告
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.(?:idlehome\.home\.(?:nextfresh|newitem\.page)|idle\.local\.home)\//i then response.json.jq("def isad: ((.template.name? // .data.template.name? // .cardData.template.name? // \"\") | tostring) as $t | ((.data.clickParam.args? // .cardData.clickParam.args? // .clickParam.args? // {}) | if type == \"object\" then . else {} end) as $a | any(\"advertise\", \"marketing\", \"feeds_pager_banner\", \"recommend_ad_card\"; . as $p | $t | contains($p)) or ($a.cardType? | IN(\"mamaAD\", \"homeMultiBanner\", \"banner\")) or (($a.idle_ad_type? // \"\") != \"\") or (.cardData.bizType? == \"mamaAD\") or (.data.bizType? == \"mamaAD\") or (.template.cardEnum? == \"ads\"); if (.data.sections? | type) == \"array\" then .data.sections |= map(select(isad | not)) else . end")
+
+# 首页 - 广场信息流广告
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.community\//i then response.json.jq("def isad: ((.template.name? // .data.template.name? // .cardData.template.name? // \"\") | tostring) as $t | ((.data.clickParam.args? // .cardData.clickParam.args? // .clickParam.args? // {}) | if type == \"object\" then . else {} end) as $a | any(\"advertise\", \"marketing\", \"feeds_pager_banner\", \"recommend_ad_card\"; . as $p | $t | contains($p)) or ($a.cardType? | IN(\"mamaAD\", \"homeMultiBanner\", \"banner\")) or (($a.idle_ad_type? // \"\") != \"\") or (.cardData.bizType? == \"mamaAD\") or (.data.bizType? == \"mamaAD\") or (.template.cardEnum? == \"ads\"); if (.data.feedsList? | type) == \"array\" then .data.feedsList |= map(select(isad | not)) else . end")
+
+# 搜索结果广告
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlemtopsearch\.search\//i then response.json.jq("if (.data.resultList? | type) == \"array\" then .data.resultList |= map(select((.data.item.main? // {}) as $m | ($m.exContent.dislikeFeedback.clickParam.args.bizType? == \"ad\" or $m.clickParam.args.biz_type? == \"ad\") | not)) else . end")
+
+# 商品详情 - 推荐里的广告
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.item\.recommend\.list\//i then response.json.jq("def isad: ((.template.name? // .data.template.name? // .cardData.template.name? // \"\") | tostring) as $t | ((.data.clickParam.args? // .cardData.clickParam.args? // .clickParam.args? // {}) | if type == \"object\" then . else {} end) as $a | any(\"advertise\", \"marketing\", \"feeds_pager_banner\", \"recommend_ad_card\"; . as $p | $t | contains($p)) or ($a.cardType? | IN(\"mamaAD\", \"homeMultiBanner\", \"banner\")) or (($a.idle_ad_type? // \"\") != \"\") or (.cardData.bizType? == \"mamaAD\") or (.data.bizType? == \"mamaAD\") or (.template.cardEnum? == \"ads\"); if (.data.cardList? | type) == \"array\" then .data.cardList |= map(select(isad | not)) else . end")
+
+# 直播 - 广告素材
+request if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idle\.live\.home\.ads\.material\.get\//i then reject_dict(200)
+
+# ========== 精简推荐内容（默认关闭） ==========
+request if ${tidy} == true && ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.(?:idlemtopsearch\.search\.shade|idle\.item\.recommend\.list|idle\.item\.buy\.feeds)\//i then reject_dict(200)
+response if ${tidy} == true && ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlemtopsearch\.search\.discover\//i then response.json.delete("data.resultList")
+
+[MitM]
+hostname = acs.m.goofish.com, g-acs.m.goofish.com, img.alicdn.com

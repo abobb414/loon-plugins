@@ -15,3 +15,13 @@ Loon：插件 → + → URL 粘贴上面的订阅地址；或主配置 `[Plugin]
 - 基于高德 iOS 17.06.1 抓包；需开启 MitM 并信任 Loon 证书
 
 `Amap/amap-ai-filter.js` 是早期版本通过 `[Script]` 引用的辅助脚本，当前插件已不再引用，仅留作备份。
+
+## 闲鱼去广告
+
+- 订阅：`https://raw.githubusercontent.com/abobb414/loon-plugins/main/Goofish/Goofish-remove-ads.lpx`
+
+插件内容（文件原样发布，见 `#!desc`）：
+
+- 开屏广告、首页与同城信息流广告、搜索结果广告、详情页推荐广告、首页悬浮广告
+- `[Argument]` 1 个开关：`tidy` 精简推荐内容（默认关）
+- 基于闲鱼 iOS 7.29.70 抓包；启用后需卸载重装闲鱼；需开启 MitM 并信任 Loon 证书
